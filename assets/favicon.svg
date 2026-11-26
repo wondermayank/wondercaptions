@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ThunderStudy Captions">
+  <defs>
+    <linearGradient id="ts-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B6FFF"/>
+      <stop offset="1" stop-color="#573AFC"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="18" fill="url(#ts-g)"/>
+  <path d="M35.5 10 18 35h11l-3 19 20-27H34.500z" fill="#fff" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>
