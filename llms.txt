@@ -1,0 +1,18 @@
+# ThunderStudy Captions
+
+> Free, in-browser caption studio for Indian creators. Upload a short video (up to 60 seconds), get captions in Hindi, Hinglish, English and 11 more Indian languages, style them with animated Reels-style designs, and download an MP4 or SRT/VTT subtitle file. No account, no API key, no upload: the AI runs on the user's own device using WebGPU.
+
+Key facts:
+- Languages: Hindi, Hinglish, English, Punjabi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Assamese, Urdu (Odia as a translation target only).
+- Price: free. Runs entirely in the browser. The video is never sent to a server.
+- Best on Chrome or Edge on a laptop or desktop (WebGPU). First run downloads an AI model (about 560 MB), then it is cached in the browser.
+- Exports: MP4 with burned-in animated captions, SRT, WebVTT, plain-text transcript.
+- Owner: ThunderStudy.
+
+## Pages
+- [Home: upload a video and make captions](https://YOUR-DOMAIN.com/): the caption studio.
+- [FAQ](https://YOUR-DOMAIN.com/faq): languages, accuracy, privacy, browsers, exporting.
+
+## Optional
+- [Full FAQ as plain text](https://YOUR-DOMAIN.com/llms-full.txt)
+- [Sitemap](https://YOUR-DOMAIN.com/sitemap.xml)

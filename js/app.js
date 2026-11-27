@@ -224,6 +224,25 @@ function setStep(n) {
 /* ------------------------------------------------------------------ */
 /* AI pipeline (worker)                                                */
 /* ------------------------------------------------------------------ */
+/* Download speed and time left, smoothed so the numbers don't jump around. */
+const dl = { t: 0, loaded: 0, speed: 0 };
+function dlStats(d) {
+  const now = performance.now();
+  if (!dl.t || d.loaded < dl.loaded) { dl.t = now; dl.loaded = d.loaded; dl.speed = 0; }
+  else if (now - dl.t > 700) {
+    const inst = ((d.loaded - dl.loaded) / (now - dl.t)) * 1000;
+    dl.speed = dl.speed ? dl.speed * 0.7 + inst * 0.3 : inst;
+    dl.t = now; dl.loaded = d.loaded;
+  }
+  let t = `${(d.loaded / 1e6).toFixed(0)} / ${(d.total / 1e6).toFixed(0)} MB`;
+  if (dl.speed > 50e3) {
+    t += ` · ${(dl.speed / 1e6).toFixed(1)} MB/s`;
+    const left = (d.total - d.loaded) / dl.speed;
+    if (left > 4 && left < 3600) t += left < 90 ? ` · about ${Math.round(left)} sec left` : ` · about ${Math.round(left / 60)} min left`;
+  }
+  return t;
+}
+
 let worker = null;
 const pendingReqs = new Map();
 let reqSeq = 0;
@@ -233,11 +252,15 @@ function getWorker() {
   worker.onmessage = ({ data }) => {
     if (data.type === 'progress') {
       const pct = data.total ? Math.round((data.loaded / data.total) * 100) : 0;
-      $('#busyBar').style.width = pct + '%';
-      $('#busyTitle').textContent = data.stage === 'translator'
-        ? `Loading translation model… ${pct}%`
-        : `Loading speech model… ${pct}%`;
-      $('#busySub').textContent = `${(data.loaded / 1e6).toFixed(0)} / ${(data.total / 1e6).toFixed(0)} MB · downloaded once, then loaded from this browser`;
+      const info = dlStats(data);
+      if (data.stage === 'preload') showPreload(pct, data, info);
+      if (!$('#busy').hidden) {
+        $('#busyBar').style.width = pct + '%';
+        $('#busyTitle').textContent = data.stage === 'translator'
+          ? `Loading translation model… ${pct}%`
+          : `Loading speech model… ${pct}%`;
+        $('#busySub').textContent = `${info} · downloaded once, then loaded from this browser`;
+      }
     } else if (data.type === 'status') {
       $('#busyTitle').textContent = data.text;
       $('#busySub').textContent = 'Running on your device — nothing is uploaded';
@@ -260,7 +283,19 @@ function ask(msg, transfer) {
     getWorker().postMessage({ ...msg, id }, transfer || []);
   });
 }
+/* Keep the screen awake while the AI works: a sleeping or hidden tab makes it much slower. */
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.busy) keepAwake(true); });
 function setBusy(on, title, sub) {
+  keepAwake(on);
   state.busy = on;
   $('#busy').hidden = !on;
   if (title) $('#busyTitle').textContent = title;
@@ -312,23 +347,31 @@ async function startPipeline() {
 // Which speech model to use. Chosen from the benchmark in bench/ (see README):
 //  - Whisper large-v3-turbo: best text for Hindi, regional languages and English (native script)
 //  - Hindi2Hinglish Apex: Hindi / Hinglish speech written in Roman script, the way creators type it
+//  - Whisper small: used automatically when the browser has no WebGPU. The big model would crawl on the CPU.
+let hasGPU = !!navigator.gpu; // optimistic until the adapter check below says otherwise
+(async () => {
+  try { hasGPU = !!(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch { hasGPU = false; }
+  updateModelHint(); showDeviceNote();
+})();
 function chooseModel() {
   const pick = $('#asrModel').value;
   if (pick !== 'auto') return pick;
   const romanWanted = state.srcLang === 'hinglish' || (state.srcLang === 'hi' && state.tgtLang === 'hinglish');
   const translating = state.tgtLang !== 'none' && state.tgtLang !== 'hinglish';
-  return romanWanted && !translating ? 'hinglish-q4' : 'turbo-lite';
+  if (romanWanted && !translating) return 'hinglish-q4';
+  return hasGPU ? 'turbo-lite' : 'small';
 }
 const MODEL_LABEL = {
-  'turbo-lite': 'Whisper large-v3 turbo', 'hinglish-q4': 'Hinglish model', base: 'Whisper base',
+  'turbo-lite': 'Whisper large-v3 turbo', 'hinglish-q4': 'Hinglish model', base: 'Whisper base', small: 'Whisper small',
 };
+const MODEL_MB = { 'turbo-lite': 560, 'hinglish-q4': 600, base: 80, small: 250 };
 
 function updateModelHint() {
   const m = chooseModel();
   const auto = $('#asrModel').value === 'auto';
   let t = auto ? `Will use: ${MODEL_LABEL[m]}.` : '';
   if (m === 'base') t += ' Not recommended for Hindi or regional languages.';
-  if (!navigator.gpu) t += ' Your browser has no WebGPU, so large models run slowly — use Chrome or Edge on a computer.';
+  if (!hasGPU) t += ' Your browser has no WebGPU, so we use a smaller model to keep it usable. For the best speed and accuracy, use Chrome or Edge on a computer.';
   $('#modelHint').textContent = t.trim();
 }
 $('#asrModel').addEventListener('change', updateModelHint);
@@ -342,6 +385,73 @@ try { const m = localStorage.getItem('thunderstudy.captions.asrMode'); if (m) $$
 ['#srcLang', '#tgtLang', '#homeSrc', '#homeTgt'].forEach((id) => $(id).addEventListener('change', () => setTimeout(updateModelHint)));
 $('#langChips').addEventListener('click', () => setTimeout(updateModelHint));
 setTimeout(updateModelHint);
+
+/* ---- device check: tell people up front if this browser will be slow ---- */
+const isPhone2 = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
+function showDeviceNote() {
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem('thunderstudy.captions.deviceNote') === '1'; } catch {}
+  const note = $('#deviceNote');
+  if (!note || dismissed) return;
+  let msg = '';
+  if (!hasGPU) msg = "Your browser doesn't support WebGPU, so the AI runs on the processor, which can be 5 to 10 times slower. For the best speed, open this page in Chrome or Edge on a laptop or desktop.";
+  else if (isPhone2()) msg = 'Phones work but are slower than a laptop or desktop, and the first download is large. Use Wi-Fi, and keep this tab open while it works.';
+  note.hidden = !msg;
+  if (msg) $('#deviceNoteText').textContent = msg;
+}
+$('#closeDeviceNote')?.addEventListener('click', () => {
+  $('#deviceNote').hidden = true;
+  try { sessionStorage.setItem('thunderstudy.captions.deviceNote', '1'); } catch {}
+});
+showDeviceNote();
+
+/* ---- warm up the speech model in the background while the person picks a video ---- */
+const readyKey = (m) => `thunderstudy.captions.ready.${m}`;
+const isReady = (m) => { try { return localStorage.getItem(readyKey(m)) === '1'; } catch { return false; } };
+function markReady(m) { try { localStorage.setItem(readyKey(m), '1'); } catch {} }
+let preloaded = null; // model key currently loading / loaded in the worker
+function showPreload(pct, d, info) {
+  const pill = $('#preloadPill'); if (!pill) return;
+  pill.hidden = false; pill.dataset.state = 'loading';
+  $('#preloadText').textContent = `Getting the AI ready in the background… ${pct}%`;
+  $('#preloadSub').textContent = info;
+  $('#preloadBar').style.width = pct + '%';
+}
+function cheapConnection() {
+  const c = navigator.connection;
+  if (!c) return true;
+  if (c.saveData || c.type === 'cellular') return false;
+  return !/^(slow-2g|2g|3g)$/.test(c.effectiveType || '');
+}
+function preloadModel() {
+  if (state.busy || !cheapConnection() || document.hidden) return;
+  const m = chooseModel();
+  if (m === preloaded) return;
+  preloaded = m;
+  const pill = $('#preloadPill');
+  ask({ type: 'preload', model: m }).then(() => {
+    markReady(m);
+    if (pill) { pill.hidden = false; pill.dataset.state = 'ready'; $('#preloadText').textContent = 'AI model ready. Captions will start right away.'; $('#preloadSub').textContent = ''; $('#preloadBar').style.width = '100%'; }
+    $('#firstRun')?.setAttribute('hidden', '');
+  }).catch(() => { preloaded = null; if (pill) pill.hidden = true; });
+}
+function syncFirstRunNote() {
+  const m = chooseModel();
+  const el = $('#firstRun'); if (!el) return;
+  el.hidden = isReady(m);
+  const mb = $('#firstRunMB'); if (mb) mb.textContent = `about ${MODEL_MB[m] || 560} MB`;
+}
+let preloadTimer = null;
+function schedulePreload(delay) {
+  clearTimeout(preloadTimer);
+  syncFirstRunNote();
+  preloadTimer = setTimeout(preloadModel, delay);
+}
+['#srcLang', '#tgtLang', '#homeSrc', '#homeTgt', '#asrModel'].forEach((id) => $(id).addEventListener('change', () => schedulePreload(1200)));
+$('#langChips').addEventListener('click', () => schedulePreload(1200));
+$('#fileInput').addEventListener('change', () => schedulePreload(0));
+window.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => schedulePreload(2500), { timeout: 4000 }));
+syncFirstRunNote();
 
 async function transcribe() {
   setStep(2);
@@ -357,6 +467,7 @@ async function transcribe() {
   const src = state.srcLang === 'auto' ? null : LANG[state.srcLang].whisper;
   const mode = $('#modeSegAsr .on')?.dataset.v || 'thorough';
   const res = await ask({ type: 'transcribe', audio: audio.slice(), language: src, model, mode });
+  markReady(model); preloaded = model;
   if (state.file !== forFile) { setBusy(false); return; } // user swapped videos meanwhile
   const cues = buildCues(res, audio, state.duration);
   state.wordLevel = res.wordLevel;
@@ -1704,31 +1815,89 @@ async function renderVideo(mimeType, onProgress) {
 /* Home hero demo — cycles languages with the live engine              */
 /* ------------------------------------------------------------------ */
 const hero = $('#heroDemo'), hx = hero.getContext('2d');
-const HERO_LANGS = ['hi', 'ta', 'bn', 'hinglish', 'pa', 'te', 'gu', 'ml', 'mr', 'kn', 'ur', 'en'];
-const HERO_STYLES = ['modern', 'hormozi', 'highlight', 'desi', 'brush', 'viral'];
-const HERO_ANIMS = ['pop', 'karaoke', 'bounce', 'sweep', 'slide', 'zoom'];
+// One entry per language: a caption style whose font suits the script, a motion, and a colour mood.
+// th = [top, middle, bottom, glow]. No white dots; the backdrop is soft colour and a live audio waveform.
+const HERO_SHOW = [
+  { id: 'hi', style: 'modern', anim: 'pop', th: ['#3b1d6e', '#1c1240', '#0d0a1f', '#8b5cf6'] },
+  { id: 'ta', style: 'highlight', anim: 'karaoke', th: ['#0f4a4b', '#0a2a2e', '#061416', '#2dd4bf'] },
+  { id: 'bn', style: 'hormozi', anim: 'bounce', th: ['#68203a', '#34101f', '#16070d', '#fb7185'] },
+  { id: 'hinglish', style: 'viral', anim: 'pop', th: ['#5a3210', '#2c180a', '#140a05', '#fb923c'] },
+  { id: 'pa', style: 'desi', anim: 'slide', th: ['#15482a', '#0b2616', '#051109', '#4ade80'] },
+  { id: 'te', style: 'gradient', anim: 'sweep', th: ['#243382', '#131c4a', '#080c22', '#60a5fa'] },
+  { id: 'gu', style: 'brush', anim: 'zoom', th: ['#6a2270', '#35103a', '#150616', '#e879f9'] },
+  { id: 'ml', style: 'creator', anim: 'karaoke', th: ['#0c5659', '#08323b', '#041619', '#22d3ee'] },
+  { id: 'mr', style: 'desi', anim: 'pop', th: ['#6a3412', '#341a0a', '#150b04', '#fbbf24'] },
+  { id: 'kn', style: 'highlight', anim: 'bounce', th: ['#47206b', '#24103c', '#0e0719', '#a78bfa'] },
+  { id: 'ur', style: 'modern', anim: 'pop', th: ['#16504a', '#0b2b27', '#05130f', '#34d399'] },
+  { id: 'en', style: 'hormozi', anim: 'zoom', th: ['#273449', '#131b2a', '#05080f', '#38bdf8'] },
+];
 const heroPagesCache = {};
+let heroStart = 0, heroT0 = performance.now(), heroShown = -1, heroHover = false;
+HERO_SHOW.forEach((x) => ensureDesignFonts(DESIGNS[x.style]));
+
+// language chips under the preview: tap one to jump to it
+const heroChips = $('#heroChips');
+HERO_SHOW.forEach((x, i) => {
+  const l = LANG[x.id];
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'dchip'; b.textContent = l.native; b.title = l.name; b.dataset.i = i;
+  heroChips.appendChild(b);
+});
+heroChips.addEventListener('click', (e) => {
+  const b = e.target.closest('.dchip'); if (!b) return;
+  heroStart = +b.dataset.i; heroT0 = performance.now(); heroShown = -1;
+});
+$('.demo-phone').addEventListener('pointerenter', () => { heroHover = true; });
+$('.demo-phone').addEventListener('pointerleave', () => { heroHover = false; });
+
+function glow(x, y, r, color, a) {
+  const g = hx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color + Math.round(a * 255).toString(16).padStart(2, '0'));
+  g.addColorStop(1, color + '00');
+  hx.fillStyle = g; hx.fillRect(0, 0, hero.width, hero.height);
+}
 function tickHero(now) {
   const W = hero.width, H = hero.height;
-  const cycle = Math.floor(now / 1000 / PERIOD);
-  const t = (now / 1000) % PERIOD;
-  const lang = LANG[HERO_LANGS[cycle % HERO_LANGS.length]];
-  $('#heroLang').textContent = lang.native === lang.name ? lang.name : `${lang.native} · ${lang.name}`;
-  // warm, abstract backdrop
-  const g = hx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#5b4636'); g.addColorStop(0.55, '#2f2620'); g.addColorStop(1, '#151210');
+  if (heroHover) heroT0 += 16.7; // hovering pauses the rotation
+  const el = Math.max(0, now - heroT0) / 1000;
+  const idx = (heroStart + Math.floor(el / PERIOD)) % HERO_SHOW.length;
+  const t = el % PERIOD;
+  const show = HERO_SHOW[idx], lang = LANG[show.id], th = show.th;
+  if (idx !== heroShown) {
+    heroShown = idx;
+    $('#heroLang').textContent = lang.native === lang.name ? lang.name : `${lang.native} · ${lang.name}`;
+    $('#heroStyle').textContent = `${DESIGNS[show.style].name} · ${show.anim}`;
+    [...heroChips.children].forEach((c, i) => {
+      c.classList.toggle('on', i === idx);
+      if (i === idx) heroChips.scrollTo({ left: c.offsetLeft - heroChips.clientWidth / 2 + c.offsetWidth / 2, behavior: 'smooth' });
+    });
+  }
+  // backdrop: deep colour wash, two slow drifting glows, vignette
+  const g = hx.createLinearGradient(0, 0, W * 0.6, H);
+  g.addColorStop(0, th[0]); g.addColorStop(0.55, th[1]); g.addColorStop(1, th[2]);
   hx.fillStyle = g; hx.fillRect(0, 0, W, H);
-  const r = hx.createRadialGradient(W * 0.72, H * 0.25, 10, W * 0.72, H * 0.25, W * 0.6);
-  r.addColorStop(0, 'rgba(255,170,90,0.45)'); r.addColorStop(1, 'rgba(255,170,90,0)');
-  hx.fillStyle = r; hx.fillRect(0, 0, W, H);
-  hx.fillStyle = 'rgba(255,255,255,0.06)';
-  for (let i = 0; i < 5; i++) { hx.beginPath(); hx.arc(W * (0.15 + i * 0.18), H * (0.2 + (i % 2) * 0.12), 26 + i * 6, 0, Math.PI * 2); hx.fill(); }
+  const a = now / 1000;
+  glow(W * (0.25 + 0.08 * Math.sin(a * 0.5)), H * (0.22 + 0.05 * Math.cos(a * 0.4)), W * 0.62, th[3], 0.34);
+  glow(W * (0.82 + 0.06 * Math.cos(a * 0.45)), H * (0.62 + 0.06 * Math.sin(a * 0.35)), W * 0.55, th[3], 0.16);
+  const v = hx.createRadialGradient(W / 2, H * 0.45, W * 0.3, W / 2, H * 0.5, W * 0.95);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.45)');
+  hx.fillStyle = v; hx.fillRect(0, 0, W, H);
+
+  // captions
   heroPagesCache[lang.id] ||= demoPages(lang.sample, PERIOD);
-  const d = { ...DESIGNS[HERO_STYLES[cycle % HERO_STYLES.length]], y: 0.62 };
-  renderCaptions(hx, W, H, heroPagesCache[lang.id], t, d, { ...DEFAULT_MOTION, anim: HERO_ANIMS[cycle % HERO_ANIMS.length], maxWords: 0 }, { ref: 640 });
-  // progress line
-  hx.fillStyle = 'rgba(255,255,255,0.25)'; hx.fillRect(24, H - 26, W - 48, 4);
-  hx.fillStyle = '#fff'; hx.fillRect(24, H - 26, (W - 48) * (t / PERIOD), 4);
+  const d = { ...DESIGNS[show.style], y: 0.56 };
+  renderCaptions(hx, W, H, heroPagesCache[lang.id], t, d, { ...DEFAULT_MOTION, anim: show.anim, maxWords: 0 }, { ref: 640 });
+
+  // audio waveform doubles as the progress bar: bars before the playhead are lit
+  const n = 34, x0 = 28, span = W - 56, bw = span / n, base = H - 44, prog = t / PERIOD;
+  for (let i = 0; i < n; i++) {
+    const f = i / n, lit = f <= prog;
+    const wob = lit && prog - f < 0.12 ? Math.sin(a * 9 + i) * 0.25 : 0;
+    const amp = 0.22 + 0.78 * Math.abs(Math.sin(i * 0.93 + 1.3) * Math.cos(i * 0.37 + 0.4)) + wob;
+    const h = Math.max(5, Math.min(1, amp) * 46);
+    hx.fillStyle = lit ? th[3] : 'rgba(255,255,255,0.20)';
+    hx.beginPath(); hx.roundRect(x0 + i * bw + 1.5, base - h / 2, bw - 3, h, 3); hx.fill();
+  }
 }
 
 /* ------------------------------------------------------------------ */

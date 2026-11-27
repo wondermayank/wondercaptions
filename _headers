@@ -1,3 +1,32 @@
+# Cloudflare Pages headers. Rules that match the same file are combined, so Cache-Control is set per path (never under /*).
+
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+
+# Pages: always check for a new version
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+/faq
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Service worker must never be cached for long, or updates get stuck
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+  Service-Worker-Allowed: /
+
+# App code: fast repeat visits, refreshes in the background
+/js/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/*.css
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# Images and icons
+/assets/*
+  Cache-Control: public, max-age=2592000
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: public, max-age=86400

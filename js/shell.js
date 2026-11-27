@@ -150,4 +150,21 @@
     window.addEventListener('scroll', function () { if (!tk) { tk = true; requestAnimationFrame(chk); } }, { passive: true });
     chk();
   }
+
+  /* ---------- install as an app + offline-ready service worker ---------- */
+  var deferred = null, installLink = document.getElementById('installApp');
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); deferred = e;
+    if (installLink) installLink.hidden = false;
+  });
+  if (installLink) installLink.addEventListener('click', function (e) {
+    e.preventDefault();
+    if (!deferred) return;
+    deferred.prompt();
+    deferred.userChoice.finally(function () { deferred = null; installLink.hidden = true; closeMenu(); });
+  });
+  window.addEventListener('appinstalled', function () { if (installLink) installLink.hidden = true; });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
 })();

@@ -21,6 +21,25 @@ It is a static site with no build step, so any static host works.
 2. Create a Pages project from the repo. Framework preset: **None**. Build command: *(empty)*. Build output directory: `/`.
 3. `_headers` is picked up automatically. Pages serves `faq.html` at `/faq` on its own.
 
+## After you deploy: set your domain
+
+`index.html`, `faq.html`, `sitemap.xml`, `robots.txt` and `llms.txt` contain the placeholder `YOUR-DOMAIN.com`. Replace it with your real domain, either with find and replace in your editor or by running:
+
+```
+node set-domain.mjs captions.yourdomain.com
+```
+
+Then submit `https://yourdomain.com/sitemap.xml` in Google Search Console.
+
+## Speed features
+
+- The speech model starts downloading in the background shortly after the page opens (skipped on mobile data, Data Saver and slow connections), so it is usually ready by the time a video is chosen.
+- Download progress shows percentage, MB, speed and time left.
+- Browsers without WebGPU get a warning and an automatic switch to the smaller Whisper small model.
+- The screen is kept awake while the AI works, and the user is told to keep the tab in front.
+- Installable as an app (PWA). `sw.js` caches the app files; bump `VERSION` in it after big updates.
+- Cache headers are set in `_headers` (Cloudflare) and `vercel.json` (Vercel).
+
 ## Files
 
 | File | What it is |
@@ -31,7 +50,11 @@ It is a static site with no build step, so any static host works.
 | `styles.css` | App styles (editor, timeline, galleries) |
 | `js/shell.js` | Theme toggle, header menu, dock, back-to-top |
 | `js/app.js` and friends | The caption app |
-| `assets/favicon.svg` | Logo |
+| `assets/` | Logo, PWA icons, social preview image (`og-image.jpg`) |
+| `sw.js`, `manifest.webmanifest` | Offline-ready app files and install support |
+| `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt` | Search engines and AI assistants |
+| `404.html` | Not found page |
+| `set-domain.mjs` | One-command domain setup |
 
 ## Changing the brand later
 

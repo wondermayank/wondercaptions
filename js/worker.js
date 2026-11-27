@@ -107,13 +107,25 @@ function progress(stage) {
   };
 }
 
-async function getASR(key) {
-  const spec = typeof key === 'object' ? key : MODELS[key] || MODELS.base;
-  const cacheKey = typeof key === 'object' ? JSON.stringify(key) : key in MODELS ? key : 'base';
+let wantedKey = null;          // model the user most recently asked to transcribe with
+const inflight = new Map();    // cacheKey -> Promise (a preload and a real request share one download)
+function keyOf(key) { return typeof key === 'object' ? JSON.stringify(key) : key in MODELS ? key : 'base'; }
+
+async function getASR(key, opts = {}) {
+  const cacheKey = keyOf(key);
+  if (!opts.preload) wantedKey = cacheKey;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
+  if (inflight.has(cacheKey)) return inflight.get(cacheKey);
+  const job = loadASR(key, cacheKey, opts);
+  inflight.set(cacheKey, job);
+  try { return await job; } finally { inflight.delete(cacheKey); }
+}
+
+async function loadASR(key, cacheKey, opts) {
+  const spec = typeof key === 'object' ? key : MODELS[key] || MODELS.base;
   // free other speech models — two large models won't fit in GPU memory together
   for (const [k, v] of cache) if (k !== TRANSLATOR) { try { await v.asr.dispose?.(); } catch {} cache.delete(k); }
-  const cb = progress('model');
+  const cb = progress(opts.preload ? 'preload' : 'model');
   const gpu = await gpuInfo();
   let asr, device = 'wasm';
   if (spec.gpu && gpu !== 'none') {
@@ -128,6 +140,8 @@ async function getASR(key) {
   }
   if (!asr) asr = await pipeline('automatic-speech-recognition', spec.id, { dtype: spec.cpu, progress_callback: cb });
   const entry = { asr, spec, device };
+  // A background preload finished after the user picked a different model: don't keep two in memory.
+  if (opts.preload && wantedKey && wantedKey !== cacheKey) { try { await asr.dispose?.(); } catch {} return entry; }
   cache.set(cacheKey, entry);
   return entry;
 }
@@ -404,4 +418,13 @@ async function handle(data) {
 // Jobs run one at a time, in order; every reply carries the request id so the app
 // can never mix up results (two overlapping requests used to lose one of them).
 let queue = Promise.resolve();
-self.onmessage = ({ data }) => { queue = queue.then(() => handle(data)).catch((e) => console.warn(e)); };
+self.onmessage = ({ data }) => {
+  if (data.type === 'preload') {
+    // Warm-up download while the user is still choosing options. Errors are ignored: the real run retries.
+    getASR(data.model, { preload: true })
+      .then((e) => self.postMessage({ id: data.id, type: 'preloaded', device: e.device }))
+      .catch((err) => self.postMessage({ id: data.id, type: 'error', message: err?.message || String(err) }));
+    return;
+  }
+  queue = queue.then(() => handle(data)).catch((e) => console.warn(e));
+};

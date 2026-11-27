@@ -1,0 +1,6 @@
+# ThunderStudy Captions
+# Replace YOUR-DOMAIN.com with your real domain (run: node set-domain.mjs your-domain.com)
+User-agent: *
+Allow: /
+
+Sitemap: https://YOUR-DOMAIN.com/sitemap.xml

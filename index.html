@@ -14,7 +14,20 @@
   <meta property="og:title" content="ThunderStudy Captions | Free animated captions in every Indian language" />
   <meta property="og:description" content="Free animated captions for Indian creators. Hindi, Hinglish and 12 more languages. Runs in your browser, your video never leaves your device." />
   <meta property="og:site_name" content="ThunderStudy Captions" />
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ThunderStudy Captions | Free animated captions in every Indian language" />
+  <meta name="twitter:image" content="https://YOUR-DOMAIN.com/assets/og-image.jpg" />
+  <link rel="canonical" href="https://YOUR-DOMAIN.com/" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="keywords" content="Hindi captions, Hinglish captions, auto subtitles, Reels captions, Indian language subtitles, free caption generator, video subtitles" />
+  <meta property="og:url" content="https://YOUR-DOMAIN.com/" />
+  <meta property="og:image" content="https://YOUR-DOMAIN.com/assets/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:locale" content="en_IN" />
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"ThunderStudy Captions","url":"https://YOUR-DOMAIN.com/","description":"Free in-browser caption studio for Indian creators. Transcribe, translate and style animated captions in Hindi, Hinglish and 12 more Indian languages.","applicationCategory":"MultimediaApplication","operatingSystem":"Any (modern browser)","browserRequirements":"Requires WebGPU for best speed (Chrome or Edge)","inLanguage":["hi","en","pa","bn","ta","te","mr","gu","kn","ml","as","ur"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"publisher":{"@type":"Organization","name":"ThunderStudy"}}</script>
   <script>
   /* Theme is only ever 'light' or 'dark'. It comes from the saved choice, never from the phone or system setting. */
   (function(){var t='light';try{var s=localStorage.getItem('theme');if(s==='dark'||s==='light')t=s;}catch(e){}
@@ -75,6 +88,7 @@
     <a class="mm mm-contact" href="https://wondermayank.in/contact" target="_blank" rel="noopener noreferrer"><span>Contact</span></a>
     <a href="https://thundertest.indevs.in" target="_blank" rel="noopener noreferrer">Mock Test</a>
     <a href="https://wondermayank.in/about" target="_blank" rel="noopener noreferrer">About</a>
+    <a href="#" id="installApp" hidden>Install app</a>
   </div>
 
   <!-- ============================ HOME ============================ -->
@@ -106,6 +120,12 @@
         </div>
       </section>
 
+      <div class="device-note" id="deviceNote" role="note" hidden>
+        <i data-lucide="gauge"></i>
+        <div><b>This device may be slow.</b> <span id="deviceNoteText"></span></div>
+        <button class="icon-btn" id="closeDeviceNote" type="button" title="Dismiss"><i data-lucide="x"></i></button>
+      </div>
+
       <section class="card start-card" id="start">
         <div class="start-grid">
           <ol class="steps">
@@ -123,9 +143,13 @@
             <span class="btn btn-primary"><i data-lucide="upload"></i>Choose Video</span>
           </label>
 
-          <div class="demo-phone">
-            <canvas id="heroDemo" width="540" height="560"></canvas>
-            <div class="demo-lang" id="heroLang">हिन्दी</div>
+          <div class="demo-col">
+            <div class="demo-phone">
+              <canvas id="heroDemo" width="540" height="560" role="img" aria-label="Live preview of animated captions in Indian languages"></canvas>
+              <div class="demo-lang" id="heroLang">हिन्दी · Hindi</div>
+              <div class="demo-style" id="heroStyle"></div>
+            </div>
+            <div class="demo-chips" id="heroChips" aria-label="Preview language"></div>
           </div>
         </div>
 
@@ -144,6 +168,12 @@
           </div>
           <button class="btn btn-primary btn-lg" id="generateBtn"><i data-lucide="sparkles"></i>Generate Captions</button>
         </div>
+
+        <div class="preload-pill" id="preloadPill" hidden aria-live="polite">
+          <i data-lucide="cloud-download"></i>
+          <div class="pp-body"><b id="preloadText"></b><small id="preloadSub"></small><div class="bar"><span id="preloadBar"></span></div></div>
+        </div>
+        <p class="first-run" id="firstRun"><i data-lucide="info"></i><span><b>First time only:</b> the AI model (<span id="firstRunMB">about 560 MB</span>) downloads once, so your first run takes a few minutes. After that it is saved in your browser and captions start in seconds.</span></p>
 
         <div class="lang-strip">
           <div class="lang-strip-title"><i data-lucide="globe"></i>Popular Languages</div>
@@ -209,6 +239,7 @@
                 <b id="busyTitle">Loading speech model…</b>
                 <div class="bar"><span id="busyBar"></span></div>
                 <small id="busySub">One-time download, cached for next time</small>
+                <small class="busy-note"><i data-lucide="monitor"></i>Keep this tab open and in front. Browsers slow down hidden tabs.</small>
               </div>
             </div>
             <div class="controls">
@@ -348,6 +379,7 @@
                     <option value="auto">Auto — best for your language</option>
                     <option value="turbo-lite">Whisper large-v3 turbo · native script (~560 MB)</option>
                     <option value="hinglish-q4">Hinglish model · Roman script (~600 MB)</option>
+                    <option value="small">Whisper small · faster, less accurate (~250 MB on CPU)</option>
                     <option value="base">Lightweight · English only (~80 MB)</option>
                   </select>
                   <small class="hint" id="modelHint"></small>
