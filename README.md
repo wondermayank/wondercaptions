@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Wonder Captions logo" width="96" height="96" />
+<img src="assets/og-image.png" alt="Wonder Captions logo" width="96" height="96" />
 
 # 🎬 Wonder Captions
 
