@@ -1,0 +1,13 @@
+Wonder Captions
+Copyright 2026 Mayank Shrivastava (Wondermayank)
+https://wondermayank.in/
+https://github.com/wondermayank/wondercaptions
+
+This product includes software developed by Wondermayank.
+
+Third-party components (each keeps its own license):
+- Whisper (MIT)
+- Whisper-Hindi2Hinglish-Apex (Apache-2.0)
+- Transformers.js (Apache-2.0)
+- NLLB-200 (CC BY-NC 4.0, non-commercial use only)
+- Fonts come from Google Fonts and keep their own licenses (mostly SIL OFL).
